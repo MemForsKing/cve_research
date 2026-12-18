@@ -1,0 +1,10 @@
+.DS_Store
+__pycache__/
+*.py[cod]
+data/cve-json/
+data/deep/
+data/deep_enriched/
+data/enriched_cves/
+data/enrich_queue/
+data/raw/
+data/osv/
