@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Create sample-only combined File 1 + File 2 CSVs (Java CVEs)."""
+"""Create 2 MB chunks from Java-only combined File 1 + File 2 fields."""
 
 import csv
 import io
@@ -14,9 +14,8 @@ import split_in_scope_reachability as splitter
 
 
 SOURCE = ROOT / "cves_2022_2026_in_scope_reachability.csv"
-OUTPUT_DIR = ROOT / "data" / "split_in_scope_reachability" / "samples"
-SAMPLE_COUNT = 3
-TARGET_SIZES = (1_000_000, 2_000_000)
+OUTPUT_DIR = ROOT / "data" / "combined_file1_file2_2mb"
+TARGET_SIZE = 2_000_000
 
 
 def csv_bytes(fieldnames, rows):
@@ -39,24 +38,13 @@ def duplicate_fields(source_columns):
     return removed
 
 
-def next_chunk(rows, fieldnames, target_size):
-    chunk = []
-    for index, row in enumerate(rows):
-        candidate = chunk + [row]
-        if len(csv_bytes(fieldnames, candidate)) > target_size:
-            if not chunk:
-                chunk = [row]
-                index += 1
-            return chunk, rows[index:]
-        chunk = candidate
-    return chunk, []
-
-
 def main():
     if not SOURCE.exists():
         raise SystemExit(f"Source CSV not found: {SOURCE}")
 
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    for old_csv in OUTPUT_DIR.glob("*.csv"):
+        old_csv.unlink()
 
     with SOURCE.open("r", encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
@@ -76,31 +64,39 @@ def main():
         field for field in combined_fields if field != "cve_id"
     ]
 
+    chunks = []
+    current = []
+    for row in java_rows:
+        candidate = current + [row]
+        if len(csv_bytes(fieldnames, candidate)) > TARGET_SIZE:
+            if not current:
+                raise RuntimeError("A single row exceeds the 2 MB target")
+            chunks.append(current)
+            current = [row]
+        else:
+            current = candidate
+    if current:
+        chunks.append(current)
+
     manifest = [
         f"source={SOURCE}",
         f"java_rows={len(java_rows)}",
+        f"chunk_target_bytes={TARGET_SIZE}",
         f"fields={','.join(fieldnames)}",
         f"removed_duplicate_json_fields={','.join(sorted(removed))}",
     ]
 
-    for target_size in TARGET_SIZES:
-        remaining = java_rows
-        label = f"{target_size // 1_000_000}mb"
-        for sample_number in range(1, SAMPLE_COUNT + 1):
-            if not remaining:
-                break
-            chunk, remaining = next_chunk(remaining, fieldnames, target_size)
-            path = OUTPUT_DIR / f"combined_file1_file2_{label}_sample{sample_number:02d}.csv"
-            content = csv_bytes(fieldnames, chunk)
-            path.write_bytes(content)
-            manifest.append(
-                f"{path.name}=rows:{len(chunk)},bytes:{len(content)}"
-            )
-            print(f"{path.name}: {len(chunk)} rows, {len(content)} bytes")
+    for index, chunk in enumerate(chunks, start=1):
+        path = OUTPUT_DIR / f"combined_file1_file2_2mb_part{index:02d}.csv"
+        content = csv_bytes(fieldnames, chunk)
+        path.write_bytes(content)
+        manifest.append(f"{path.name}=rows:{len(chunk)},bytes:{len(content)}")
+        print(f"{path.name}: {len(chunk)} rows, {len(content)} bytes")
 
     (OUTPUT_DIR / "manifest.txt").write_text(
         "\n".join(manifest) + "\n", encoding="utf-8"
     )
+    print(f"Created {len(chunks)} chunks")
 
 
 if __name__ == "__main__":
