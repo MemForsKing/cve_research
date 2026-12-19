@@ -1,8 +1,9 @@
 import json
 import os
-import re
 import subprocess
 import time
+import gzip
+import hashlib
 from urllib.parse import urlparse
 
 
@@ -25,7 +26,8 @@ def already_done(out, key):
     with open(out, encoding="utf-8") as f:
         for line in f:
             try:
-                if json.loads(line).get("key") == key:
+                record = json.loads(line)
+                if record.get("key") == key and record.get("text_path"):
                     return True
             except json.JSONDecodeError:
                 pass
@@ -34,6 +36,8 @@ def already_done(out, key):
 
 def main(limit=0):
     os.makedirs(OUT_DIR, exist_ok=True)
+    text_dir = os.path.join(OUT_DIR, "text")
+    os.makedirs(text_dir, exist_ok=True)
     cache = os.path.join(OUT_DIR, "fetch_results.jsonl")
     seen_keys = set()
     consecutive_blocked = 0
@@ -70,13 +74,18 @@ def main(limit=0):
                 consecutive_blocked = 0
 
             text = body[:100000]
-            sha = __import__("hashlib").sha256(text.encode("utf-8")).hexdigest()
+            sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
+            text_path = os.path.join(text_dir, sha + ".gz")
+            if not os.path.exists(text_path):
+                with gzip.open(text_path, "wt", encoding="utf-8") as f:
+                    f.write(text)
             record = {
                 "key": key,
                 "cve_id": cid,
                 "url": url,
                 "status": code,
                 "text_sha256": sha,
+                "text_path": text_path,
                 "text_chars": len(text),
                 "cve_explicitly_mentioned": cid.lower() in text.lower(),
                 "retrieval_timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
