@@ -66,6 +66,10 @@ FIELDNAMES = [
     "other_references",
     "research_confidence",
     "research_notes",
+    "source_type",
+    "source_urls",
+    "retrieval_date",
+    "field_confidence",
 ]
 
 CWE_CLASS_MAP = {
@@ -295,6 +299,7 @@ def main():
                     rcid = clean(rec.get("cve_id", ""), 40).upper()
                     if rcid and rcid not in deep_by_cve:
                         rec["_web_verified"] = is_web
+                        rec["_source_batch"] = j.get("batch_id", "")
                         enriched_by_cve[rcid] = rec
             except Exception:
                 continue
@@ -375,6 +380,14 @@ def main():
         if cid in deep_by_cve:
             d = dict(deep_by_cve[cid])
             d["reachability_tier"] = "Deep Vendor-Verified"
+            d["source_type"] = "Curated primary vendor-verified"
+            d["source_urls"] = " ; ".join(filter(None, [
+                d.get("vendor_advisory_url", ""),
+                d.get("fix_commit_url", ""),
+                d.get("other_references", ""),
+            ]))[:1200]
+            d["retrieval_date"] = d.get("retrieval_date", "")
+            d["field_confidence"] = d.get("research_confidence", "High")
             rows.append({k: d.get(k, "") for k in FIELDNAMES})
             tier_counts["Deep Vendor-Verified"] += 1
             lang_counts[d.get("language", "")] += 1
@@ -382,13 +395,33 @@ def main():
 
         if cid in enriched_by_cve:
             is_web = bool(enriched_by_cve[cid].get("_web_verified"))
+            source_batch = enriched_by_cve[cid].get("_source_batch", "")
+            batch_number = re.search(r"(?:stage1|stage2|stage3)_(\d+)$", source_batch)
+            is_reconstructed = (
+                source_batch.startswith("stage2_")
+                or source_batch.startswith("stage3_")
+                or (
+                    source_batch.startswith("stage1_")
+                    and batch_number is not None
+                    and int(batch_number.group(1)) >= 188
+                )
+            )
             er = {k: clean(enriched_by_cve[cid].get(k, ""), 1200) for k in FIELDNAMES}
             er["cve_id"] = cid
-            er["reachability_tier"] = "Deep Vendor-Verified" if is_web else "Deep Advisory-Synthesized"
+            if is_web:
+                er["reachability_tier"] = "Deep Vendor-Verified"
+            elif is_reconstructed:
+                er["reachability_tier"] = "Local Advisory-Synthesized"
+            else:
+                er["reachability_tier"] = "Deep Advisory-Synthesized"
             er["epss_score"] = b["epss_score"]
             er["epss_percentile"] = b["epss_percentile"]
             if b["cisa_kev"].startswith("Yes"):
                 er["cisa_kev"] = b["cisa_kev"]
+            if er.get("vendor_advisory_url", "").strip() in ("https://", 'https://"'):
+                er["vendor_advisory_url"] = ""
+            if er.get("source_urls", "").strip() in ("https://", 'https://"'):
+                er["source_urls"] = ""
             rows.append(er)
             tier_counts[er["reachability_tier"]] += 1
             lang_counts[er.get("language", "")] += 1
@@ -563,11 +596,18 @@ def main():
             "runtime_verification": clean(f"Verify deployed version of {component} in runtime SBOM/SBOM-at-rest and confirm whether affected endpoint/feature is active", 250),
             "mitigations_workarounds": clean(workarounds, 400) if workarounds else (f"Upgrade to {b['fixed_versions']}" if b["fixed_versions"] else "Apply vendor patch or restrict untrusted input"),
             "vex_justification": vex_j,
-            "vendor_advisory_url": b["vendor_advisory_urls"],
+            "vendor_advisory_url": "" if b["vendor_advisory_urls"].strip() in ("https://", 'https://"') else b["vendor_advisory_urls"],
             "fix_commit_url": b["fix_urls"] or "Unknown",
             "other_references": b["other_references"],
             "research_confidence": conf,
             "research_notes": f"Automated extraction from {b['data_source']} (OSV/GHSA/NVD). Verify edge cases against vendor_advisory_url/fix_commit_url.",
+            "source_type": "OSV/GHSA/NVD local automated extraction",
+            "source_urls": " ; ".join(filter(None, [
+                "" if b["vendor_advisory_urls"].strip() in ("https://", 'https://"') else b["vendor_advisory_urls"],
+                b["fix_urls"], b["other_references"],
+            ]))[:1200],
+            "retrieval_date": "",
+            "field_confidence": conf,
         }
         rows.append(row)
         tier_counts[tier] += 1
@@ -575,7 +615,12 @@ def main():
 
     # Sort: Deep Vendor-Verified first, then KEV, then published_date desc, then CVSS desc
     def sort_key(r):
-        tier_rank = {"Deep Vendor-Verified": 3, "Deep Advisory-Synthesized": 2, "Advisory-Extracted": 1}.get(r["reachability_tier"], 0)
+        tier_rank = {
+            "Deep Vendor-Verified": 4,
+            "Deep Advisory-Synthesized": 3,
+            "Local Advisory-Synthesized": 2,
+            "Advisory-Extracted": 1,
+        }.get(r["reachability_tier"], 0)
         kev_rank = 1 if r["cisa_kev"].startswith("Yes") else 0
         m = re.match(r"(\d+(?:\.\d+)?)", r["cvss_v3_score"] or "")
         sc = float(m.group(1)) if m else 0.0

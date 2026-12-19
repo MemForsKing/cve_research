@@ -30,10 +30,24 @@ def clean(s, max_len=2400):
 
 def main():
     os.makedirs(QUEUE_DIR, exist_ok=True)
-    deep_ids = {r["cve_id"] for r in csv.DictReader(open(DEEP_CSV, newline="", encoding="utf-8"))}
+    deep_ids = {r["cve_id"] for r in csv.DictReader(open(DEEP_CSV, newline="", encoding="utf-8-sig"))}
+    enriched_dir = os.path.join(ROOT, "data", "deep_enriched")
+    if os.path.isdir(enriched_dir):
+        for fn in os.listdir(enriched_dir):
+            if not fn.endswith(".json"):
+                continue
+            try:
+                with open(os.path.join(enriched_dir, fn), encoding="utf-8") as f:
+                    batch = json.load(f)
+                for record in batch.get("records", []):
+                    cid = str(record.get("cve_id", "")).strip().upper()
+                    if cid:
+                        deep_ids.add(cid)
+            except (OSError, json.JSONDecodeError):
+                continue
 
     in_scope = {}
-    for r in csv.DictReader(open(BULK_CSV, newline="", encoding="utf-8")):
+    for r in csv.DictReader(open(BULK_CSV, newline="", encoding="utf-8-sig")):
         langs = [x.strip() for x in r["languages"].split(";") if x.strip()]
         sev = r["cvss_v3_severity"].upper()
         score = float(r["cvss_v3_score"] or 0)

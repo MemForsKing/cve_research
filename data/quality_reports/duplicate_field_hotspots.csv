@@ -1,0 +1,8 @@
+field,duplicate_groups,largest_group_rows,largest_group_preview
+vulnerable_functions_methods,54,11106,Symbols not provided; requires source/advisory review.
+vulnerable_files_classes_artifacts,132,8724,Source files/classes/artifacts require primary-source review.
+static_detection_patterns,1570,265,Identify jetbrains:teamcity in the listed affected range and review the advisory-described vulnerable code path.
+reachable_conditions,1264,72,"Reachable when jetbrains:teamcity in affected range jetbrains:teamcity[<2025.11.8] ; jetbrains:teamcity[>=2026.1,<2026.1.4] is deployed and attacker-controlled or service-triggered input reaches the vulnerable code path; exposure: Network/application/service entry points identified by advisory/source review.."
+not_reachable_conditions,1385,114,"Not reachable if oracle:jdk ; oracle:jre is absent or unexposed, or the affected code path and attacker-controlled input are unavailable."
+inconclusive_conditions,1560,265,"Confirm source symbols/files, deployment exposure, data flow, and runtime exploitability for jetbrains:teamcity."
+mitigations_workarounds,1191,114,"Apply vendor guidance or patch availability; until patched, restrict oracle:jdk ; oracle:jre exposure and untrusted input."
