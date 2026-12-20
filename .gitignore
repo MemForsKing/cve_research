@@ -8,3 +8,10 @@ data/enriched_cves/
 data/enrich_queue/
 data/raw/
 data/osv/
+data/java_cves/
+data/per_cve_review/
+data/quality_reports/
+cves_2022_2026_in_scope_reachability.csv
+cves_2022_2026_in_scope_reachability.csv.pre_semantic_review
+data/cve_to_osv_index.json
+cves_2022_2026_bulk.csv

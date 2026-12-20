@@ -8,7 +8,10 @@ from urllib.parse import urlparse
 
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TARGETS = os.path.join(ROOT, "data", "per_cve_review", "source_candidates.csv")
+TARGETS = os.environ.get(
+    "CVE_SOURCE_TARGETS",
+    os.path.join(ROOT, "data", "per_cve_review", "source_candidates_roundrobin.csv"),
+)
 OUT_DIR = os.path.join(ROOT, "data", "per_cve_review", "fetch_cache")
 DELAY_SECONDS = 0.15
 MAX_TIME_SECONDS = 20
@@ -57,7 +60,7 @@ def main(limit=0):
             seen_keys.add(key)
 
             parsed = urlparse(url)
-            if parsed.scheme != "https" or not parsed.netloc:
+            if parsed.scheme not in ("http", "https") or not parsed.netloc:
                 continue
 
             proc = subprocess.run(
@@ -96,8 +99,9 @@ def main(limit=0):
             if limit and processed >= limit:
                 break
             if consecutive_blocked >= 10:
-                print("STOP: persistent access/rate-limit responses")
-                break
+                print("COOLDOWN: 10 blocked/rate-limit responses; waiting 60 seconds")
+                time.sleep(60)
+                consecutive_blocked = 0
             time.sleep(DELAY_SECONDS)
 
     print("processed", processed)
