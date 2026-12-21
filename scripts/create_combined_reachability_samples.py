@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
-"""Create 2 MB chunks from Java-only combined File 1 + File 2 fields."""
+"""Create 2 MB chunks from Java-only combined reachability field groups.
 
+Examples:
+  python3 scripts/create_combined_reachability_samples.py --files 1,2
+  python3 scripts/create_combined_reachability_samples.py --files 1,2,3
+"""
+
+import argparse
 import csv
 import io
 import sys
@@ -16,6 +22,10 @@ import split_in_scope_reachability as splitter
 SOURCE = ROOT / "cves_2022_2026_in_scope_reachability.csv"
 OUTPUT_DIR = ROOT / "data" / "combined_file1_file2_2mb"
 TARGET_SIZE = 2_000_000
+OUTPUT_DIRS = {
+    "1,2": OUTPUT_DIR,
+    "1,2,3": ROOT / "data" / "combined_file1_file2_file3_2mb",
+}
 
 
 def csv_bytes(fieldnames, rows):
@@ -39,11 +49,27 @@ def duplicate_fields(source_columns):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--files",
+        default="1,2",
+        choices=("1,2", "1,2,3"),
+        help="reachability field groups to combine",
+    )
+    parser.add_argument(
+        "--output-dir",
+        type=Path,
+        default=None,
+        help="override the default output directory",
+    )
+    args = parser.parse_args()
+
     if not SOURCE.exists():
         raise SystemExit(f"Source CSV not found: {SOURCE}")
 
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    for old_csv in OUTPUT_DIR.glob("*.csv"):
+    output_dir = args.output_dir.resolve() if args.output_dir else OUTPUT_DIRS[args.files]
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for old_csv in output_dir.glob("*.csv"):
         old_csv.unlink()
 
     with SOURCE.open("r", encoding="utf-8-sig", newline="") as handle:
@@ -56,6 +82,8 @@ def main():
 
     removed = duplicate_fields(source_columns)
     combined_fields = splitter.FILE1_HIGH + splitter.FILE2_SECONDARY
+    if args.files == "1,2,3":
+        combined_fields += splitter.FILE3_SUPPORTING
     combined_fields = [
         field for field in combined_fields
         if field in source_columns and field not in removed
@@ -87,13 +115,14 @@ def main():
     ]
 
     for index, chunk in enumerate(chunks, start=1):
-        path = OUTPUT_DIR / f"combined_file1_file2_2mb_part{index:02d}.csv"
+        prefix = "combined_file1_file2_file3_2mb" if args.files == "1,2,3" else "combined_file1_file2_2mb"
+        path = output_dir / f"{prefix}_part{index:02d}.csv"
         content = csv_bytes(fieldnames, chunk)
         path.write_bytes(content)
         manifest.append(f"{path.name}=rows:{len(chunk)},bytes:{len(content)}")
         print(f"{path.name}: {len(chunk)} rows, {len(content)} bytes")
 
-    (OUTPUT_DIR / "manifest.txt").write_text(
+    (output_dir / "manifest.txt").write_text(
         "\n".join(manifest) + "\n", encoding="utf-8"
     )
     print(f"Created {len(chunks)} chunks")
