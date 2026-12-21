@@ -4,6 +4,7 @@
 Examples:
   python3 scripts/create_combined_reachability_samples.py --files 1,2
   python3 scripts/create_combined_reachability_samples.py --files 1,2,3
+  python3 scripts/create_combined_reachability_samples.py --files 1,2,3,4
 """
 
 import argparse
@@ -25,6 +26,7 @@ TARGET_SIZE = 2_000_000
 OUTPUT_DIRS = {
     "1,2": OUTPUT_DIR,
     "1,2,3": ROOT / "data" / "combined_file1_file2_file3_2mb",
+    "1,2,3,4": ROOT / "data" / "combined_file1_file2_file3_file4_2mb",
 }
 
 
@@ -53,7 +55,7 @@ def main():
     parser.add_argument(
         "--files",
         default="1,2",
-        choices=("1,2", "1,2,3"),
+        choices=("1,2", "1,2,3", "1,2,3,4"),
         help="reachability field groups to combine",
     )
     parser.add_argument(
@@ -82,8 +84,20 @@ def main():
 
     removed = duplicate_fields(source_columns)
     combined_fields = splitter.FILE1_HIGH + splitter.FILE2_SECONDARY
-    if args.files == "1,2,3":
+    if args.files in ("1,2,3", "1,2,3,4"):
         combined_fields += splitter.FILE3_SUPPORTING
+    if args.files == "1,2,3,4":
+        assigned = set(
+            splitter.FILE1_HIGH
+            + splitter.FILE2_SECONDARY
+            + splitter.FILE3_SUPPORTING
+            + splitter.FILE4_RESIDUAL
+        )
+        residual = [
+            field for field in source_columns
+            if field not in assigned and field not in removed and field != "cve_id"
+        ]
+        combined_fields += splitter.FILE4_RESIDUAL + residual
     combined_fields = [
         field for field in combined_fields
         if field in source_columns and field not in removed
@@ -115,7 +129,12 @@ def main():
     ]
 
     for index, chunk in enumerate(chunks, start=1):
-        prefix = "combined_file1_file2_file3_2mb" if args.files == "1,2,3" else "combined_file1_file2_2mb"
+        prefixes = {
+            "1,2": "combined_file1_file2_2mb",
+            "1,2,3": "combined_file1_file2_file3_2mb",
+            "1,2,3,4": "combined_file1_file2_file3_file4_2mb",
+        }
+        prefix = prefixes[args.files]
         path = output_dir / f"{prefix}_part{index:02d}.csv"
         content = csv_bytes(fieldnames, chunk)
         path.write_bytes(content)
